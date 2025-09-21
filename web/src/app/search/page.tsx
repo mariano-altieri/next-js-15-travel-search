@@ -52,6 +52,7 @@ export default function SearchPage() {
   const [sort, setSort] = useState<SortOpt>("relevance");
   const [retryCount, setRetryCount] = useState(0);
   const [traceId, setTraceId] = useState<string | null>(null);
+  const [edgeCacheStatus, setEdgeCacheStatus] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<SearchResponse | null>(null);
@@ -77,8 +78,14 @@ export default function SearchPage() {
   
       const r = await fetch(url, { headers: { "x-debug": "1" } });
       const tid = r.headers.get("X-Trace-Id");
-      console.log("traceId", tid);
       if (tid) setTraceId(tid);
+
+      // capture edge cache header hints
+      const edge = r.headers.get("X-Vercel-Cache")
+      ?? r.headers.get("CF-Cache-Status")
+      ?? r.headers.get("X-Cache")
+      ?? null;
+      setEdgeCacheStatus(edge);
   
       const data = (await r.json()) as SearchResponse;
       setRes(data);
@@ -147,7 +154,7 @@ export default function SearchPage() {
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-4">
       <h1 className="text-2xl font-semibold">Search (POC)</h1>
-      <DebugDrawer traceId={traceId} onClose={()=> setTraceId(null)} />
+      <DebugDrawer traceId={traceId} edge={edgeCacheStatus} onClose={() => setTraceId(null)} />
 
       {res && 'ok' in res && (res as any).ok && (res as SearchOK).ingestQueued && (res as SearchOK).total === 0 && (
         <div className="rounded border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-sm flex items-center gap-2">

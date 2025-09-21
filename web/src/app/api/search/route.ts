@@ -12,6 +12,7 @@ import { geocodeCitySlug } from "@/lib/geo/geocode";
 import { enqueueOnce, getJobStatus } from "@/lib/jobs/ingest"; // ensure this points to the single jobs module
 import { slugToCityCountry } from "@/lib/geo/slug";
 import { startTrace, span, setField, endTrace } from "@/lib/metrics/tracer";
+import { withTrace } from "@/lib/metrics/als";
 
 function isValidBBox(b?: [number, number, number, number]) {
   return !!b && isFinite(b[0]) && isFinite(b[1]) && isFinite(b[2]) && isFinite(b[3]) && b[0] < b[2] && b[1] < b[3];
@@ -29,6 +30,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const traceId = startTrace("/api/search", Object.fromEntries(url.searchParams));
 
+  return await withTrace(traceId, async () => {
   try {
     const raw = {
       dest: url.searchParams.get("dest"),
@@ -226,4 +228,5 @@ export async function GET(req: Request) {
       { status: 400, headers: { "X-Trace-Id": traceId } },
     );
   }
+  });
 }

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// src/lib/metrics/tracer.ts
 import { randomUUID } from "crypto";
 
 type Span = { name: string; start: number; end?: number; data?: Record<string, any> };
@@ -12,19 +13,32 @@ export type Trace = {
   spans: Span[];
 };
 
-const TRACES = new Map<string, Trace>(); // ephemeral in-memory
-const ORDER: string[] = [];               // recency list
-const TTL_MS = 10 * 60 * 1000;
-const MAX = 200;
+type Store = {
+  TRACES: Map<string, Trace>;
+  ORDER: string[];
+  TTL_MS: number;
+  MAX: number;
+};
+
+const g = globalThis as any;
+if (!g.__TRACE_STORE__) {
+  g.__TRACE_STORE__ = {
+    TRACES: new Map<string, Trace>(),
+    ORDER: [],
+    TTL_MS: 10 * 60 * 1000,
+    MAX: 200,
+  } as Store;
+}
+const STORE: Store = g.__TRACE_STORE__;
 
 function sweep() {
   const now = Date.now();
-  for (const id of [...ORDER]) {
-    const t = TRACES.get(id);
-    if (!t || (t.endedAt ?? now) + TTL_MS < now) {
-      TRACES.delete(id);
-      const idx = ORDER.indexOf(id);
-      if (idx >= 0) ORDER.splice(idx, 1);
+  for (const id of [...STORE.ORDER]) {
+    const t = STORE.TRACES.get(id);
+    if (!t || (t.endedAt ?? now) + STORE.TTL_MS < now) {
+      STORE.TRACES.delete(id);
+      const idx = STORE.ORDER.indexOf(id);
+      if (idx >= 0) STORE.ORDER.splice(idx, 1);
     }
   }
 }
@@ -33,17 +47,18 @@ export function startTrace(route: string, query?: Record<string, any>) {
   sweep();
   const id = randomUUID();
   const trace: Trace = { id, startedAt: Date.now(), route, query, fields: {}, spans: [] };
-  TRACES.set(id, trace);
-  ORDER.unshift(id);
-  if (ORDER.length > MAX) {
-    const drop = ORDER.pop();
-    if (drop) TRACES.delete(drop);
+  STORE.TRACES.set(id, trace);
+  STORE.ORDER.unshift(id);
+  if (STORE.ORDER.length > STORE.MAX) {
+    const drop = STORE.ORDER.pop();
+    if (drop) STORE.TRACES.delete(drop);
   }
   return id;
 }
 
 export function span<T>(id: string, name: string, fn: () => Promise<T> | T, data?: Record<string, any>): Promise<T> | T {
-  const t = TRACES.get(id); if (!t) return fn();
+  const t = STORE.TRACES.get(id);
+  if (!t) return fn();
   const s: Span = { name, start: performance.now(), data };
   t.spans.push(s);
   const done = (v: T) => { s.end = performance.now(); return v; };
@@ -53,15 +68,20 @@ export function span<T>(id: string, name: string, fn: () => Promise<T> | T, data
 }
 
 export function setField(id: string, key: string, value: any) {
-  const t = TRACES.get(id); if (!t) return;
-  t.fields[key] = value;
+  const t = STORE.TRACES.get(id);
+  if (t) t.fields[key] = value;
 }
 
 export function endTrace(id: string) {
-  const t = TRACES.get(id); if (!t) return;
-  t.endedAt = Date.now();
+  const t = STORE.TRACES.get(id);
+  if (t) t.endedAt = Date.now();
 }
 
 export function getTrace(id: string) {
-  return TRACES.get(id) || null;
+  return STORE.TRACES.get(id) || null;
+}
+
+// (optional) for a list view later
+export function listTraces(limit = 20) {
+  return STORE.ORDER.slice(0, limit).map(id => STORE.TRACES.get(id)).filter(Boolean) as Trace[];
 }
