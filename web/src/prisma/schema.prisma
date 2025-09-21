@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ListingStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+}
+
+enum PropertyType {
+  HOTEL
+  RESORT
+  APARTMENT
+  HOSTEL
+  VILLA
+  OTHER
+}
+
+enum SnapshotGranularity {
+  DAY
+}
+
+model Listing {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  name            String
+  status          ListingStatus @default(ACTIVE)
+  propertyType    PropertyType  @default(OTHER)
+  latitude        Float
+  longitude       Float
+  geohash         String        @db.VarChar(16)
+  city            String?
+  countryCode     String?       @db.VarChar(2)
+  reviewRating    Float?        // Average rating from reviews (1-5)
+  lastIngestedAt  DateTime?
+  stalenessScore  Float?
+  confidenceScore Float?
+
+  listingAmenities     ListingAmenity[]
+  availabilitySnapshots AvailabilitySnapshot[]
+  priceSamples         PriceSample[]
+  media                ListingMedia[]
+  externalMappings     ExternalMapping[]
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@index([geohash])
+  @@index([city, countryCode])
+  @@index([reviewRating])
+}
+
+model Amenity {
+  id       String  @id @default(cuid())
+  code     String  @unique
+  name     String
+  listings ListingAmenity[]
+}
+
+model ListingAmenity {
+  listingId String
+  amenityId String
+  value     String?
+
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  amenity   Amenity @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([listingId, amenityId])
+}
+
+model AvailabilitySnapshot {
+  id            String              @id @default(cuid())
+  listingId     String
+  year          Int
+  month         Int
+  granularity   SnapshotGranularity @default(DAY)
+  dayBitset     Bytes               // 1 bit/day (1 = sellable)
+  generatedAt   DateTime            @default(now())
+  listing       Listing             @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  @@unique([listingId, year, month, granularity])
+  @@index([listingId, year, month])
+}
+
+model PriceSample {
+  id            String   @id @default(cuid())
+  listingId     String
+  date          DateTime  // UTC midnight
+  currency      String    @db.VarChar(3)
+  minPriceCents Int
+  sampledAt     DateTime  @default(now())
+  listing       Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  @@unique([listingId, date, currency])
+  @@index([date])
+}
+
+model ListingMedia {
+  id         String   @id @default(cuid())
+  listingId  String
+  url        String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  listing    Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  
+  @@index([listingId, sortOrder])
+}
+
+enum ProviderType {
+  GEO_SEED   // e.g., OSM (content-only)
+  INVENTORY  // availability providers
+  PRICE      // price/rate providers
+  META       // photos, POIs
+  OTHER
+}
+
+model Provider {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  type      ProviderType
+  baseUrl   String?
+  mappings  ExternalMapping[]
+
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model ExternalMapping {
+  // composite primary key ensures uniqueness per provider+externalId
+  providerId String
+  externalId String
+  listingId  String
+  confidence Float?
+  notes      String?
+
+  provider   Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  listing    Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@id([providerId, externalId])
+  @@index([listingId])
+}
+
