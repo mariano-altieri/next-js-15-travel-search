@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
+import { DebugDrawer } from '@/components/DebugDrawer';
 import { useEffect, useMemo, useState } from 'react';
 
 type MetaItem = {
@@ -50,6 +51,7 @@ export default function SearchPage() {
   const [size, setSize] = useState(12);
   const [sort, setSort] = useState<SortOpt>("relevance");
   const [retryCount, setRetryCount] = useState(0);
+  const [traceId, setTraceId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<SearchResponse | null>(null);
@@ -64,19 +66,33 @@ export default function SearchPage() {
   }, [amenPools, amenWifi, propTypes]);
 
   async function runSearch(newPage?: number) {
-    setRetryCount(0); 
+    setTraceId(null);
+    setRetryCount(0);
     setLoading(true);
     setEnrich({});
-    const q = qs({ dest, dates, guests, page: newPage ?? page, size, sort });
-    const url = `/api/search+meta?${q}${filterQuery ? `&${filterQuery}` : ''}`;
-    const r = await fetch(url);
-    const data = (await r.json()) as SearchResponse;
-    setRes(data);
-    setLoading(false);
-    if ('ok' in data && data.ok) {
-      startEnrichmentSSE(data.ids);
+  
+    try {
+      const q = qs({ dest, dates, guests, page: newPage ?? page, size, sort });
+      const url = `/api/search+meta?${q}${filterQuery ? `&${filterQuery}` : ""}`;
+  
+      const r = await fetch(url, { headers: { "x-debug": "1" } });
+      const tid = r.headers.get("X-Trace-Id");
+      console.log("traceId", tid);
+      if (tid) setTraceId(tid);
+  
+      const data = (await r.json()) as SearchResponse;
+      setRes(data);
+  
+      if ("ok" in data && data.ok && data.ids?.length) {
+        startEnrichmentSSE(data.ids);
+      }
+    } catch (e) {
+      setRes({ ok: false, error: e instanceof Error ? e.message : "Request failed" } as any);
+    } finally {
+      setLoading(false);
     }
   }
+  
 
   function startEnrichmentSSE(ids: string[]) {
     if (!ids.length) return;
@@ -131,6 +147,7 @@ export default function SearchPage() {
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-4">
       <h1 className="text-2xl font-semibold">Search (POC)</h1>
+      <DebugDrawer traceId={traceId} onClose={()=> setTraceId(null)} />
 
       {res && 'ok' in res && (res as any).ok && (res as SearchOK).ingestQueued && (res as SearchOK).total === 0 && (
         <div className="rounded border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-sm flex items-center gap-2">
