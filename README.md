@@ -64,6 +64,7 @@ bun run prisma db push
 
 # Seed the database with sample data
 bun run db:seed
+bun run db:seed:volatile
 ```
 
 ### 6. Start Development Server
