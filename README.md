@@ -1,4 +1,4 @@
-# Vacatia Discovery Engine
+# Travel Search Engine
 
 A comprehensive accommodation search and discovery platform that provides intelligent geospatial search, multi-provider data ingestion, and real-time availability/pricing capabilities for vacation rentals and hotels.
 
@@ -23,7 +23,7 @@ A comprehensive accommodation search and discovery platform that provides intell
 
 ```bash
 git clone <repository-url>
-cd vacatia/playground
+cd travel/playground
 ```
 
 ### 2. Start Infrastructure Services
